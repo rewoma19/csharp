@@ -37,6 +37,7 @@ What I learn while completing the Exercism C# challenges, with examples and mist
 | 27  | Object initializers, nested objects and dictionaries   | Developer Privileges              | [Code](./ObjectInits/developer-privileges/DeveloperPrivileges.cs)                           | [Notes](#developer-privileges)              |
 | 28  | Interfaces, comparison and sorting                     | Remote Control Competition        | [Code](./Interfaces/remote-control-competition/RemoteControlCompetition.cs)                 | [Notes](#remote-control-competition)        |
 | 29  | Value equality, hash codes and sets                    | Face ID 2.0                       | [Code](./EqualityAndSets/faceid-2/Faceid2.cs)                                               | [Notes](#face-id-20)                        |
+| 30  | Operator overloads, operand order and conversions      | Hyperia Forex                     | [Code](./OperatorOverload/hyperia-forex/HyperiaForex.cs)                                    | [Notes](#hyperia-forex)                     |
 
 ## Lucian's Luscious Lasagna
 
@@ -2146,3 +2147,127 @@ var c = new Identity("alice@example.com", new FacialFeatures("blue", 0.9m));
 | Calling `add()`                                                            | C# method names are case-sensitive.                                                                                          | Use `Add()`.                                                                                                    |
 | Comparing hash codes in `AreSameObject()`                                  | Separate objects can have the same hash code.                                                                                | Use `ReferenceEquals()`.                                                                                        |
 | Leaving `AreSameFace()` throwing `NotImplementedException`                 | The placeholder throws whenever the tests call it, even though facial equality is implemented.                               | Return `faceA.Equals(faceB)`.                                                                                   |
+
+## Hyperia Forex
+
+### What I learned
+
+- **Operator overloading** defines how operators such as `==`, `+`, and `*` work with my own type. These operators are declared as `public static` members inside `CurrencyAmount`.
+- An **operand** is a value an operator acts on. In `amountA + amountB`, the two operands become the operator's `left` and `right` parameters.
+- The return type must match the result. Comparisons return `bool`; arithmetic returns a new `CurrencyAmount` containing both the calculated amount and its currency.
+- Parameter types and their order determine which overload is used. Supporting multiplication in both orders needs two declarations when one operand is `CurrencyAmount` and the other is `decimal`.
+- Conversion operators define how a `CurrencyAmount` becomes another type. `explicit` requires a cast; `implicit` allows conversion without a written cast.
+
+This builds on [method overloads](#wizards-and-warriors-20), [return types and exceptions](#calculator-conundrum), [casting](#secure-munchester-united), and [equality and hash codes](#face-id-20).
+
+### 1. Checking currencies before comparing amounts
+
+These operators belong inside the `CurrencyAmount` struct:
+
+```csharp
+public static bool operator ==(CurrencyAmount left, CurrencyAmount right)
+{
+    if (left.currency != right.currency)
+    {
+        throw new ArgumentException("Currencies must match.");
+    }
+
+    return left.amount == right.amount;
+}
+
+public static bool operator !=(CurrencyAmount left, CurrencyAmount right)
+{
+    return !(left == right);
+}
+```
+
+For `amountA == amountB`, `left` receives `amountA` and `right` receives `amountB`. The currency check runs first. The exercise requires an exception for different currencies, even when the numeric amounts match.
+
+C# requires `==` and `!=` to be declared together. Reusing `==` inside `!=` shares the currency check; `!` reverses the Boolean result. If `==` throws, `!=` also throws.
+
+The `<` and `>` operators form another required pair. Each checks the currencies and then compares `left.amount` with `right.amount` using its corresponding operator.
+
+### 2. Returning a complete currency amount
+
+```csharp
+public static CurrencyAmount operator +(CurrencyAmount left, CurrencyAmount right)
+{
+    if (left.currency != right.currency)
+    {
+        throw new ArgumentException("Currencies must match.");
+    }
+
+    return new CurrencyAmount(left.amount + right.amount, left.currency);
+}
+```
+
+Adding `55 HD` and `100 HD` produces a new value representing `155 HD`. The result needs both fields, so the declared return type is `CurrencyAmount`. The constructor receives the sum and the shared currency. Subtraction follows the same pattern using `left.amount - right.amount`.
+
+Changing the return expression alone is insufficient: the return type before `operator` must also describe the value being returned.
+
+### 3. Why multiplication needs two declarations
+
+```csharp
+public static CurrencyAmount operator *(CurrencyAmount value, decimal factor)
+{
+    return new CurrencyAmount(value.amount * factor, value.currency);
+}
+
+public static CurrencyAmount operator *(decimal factor, CurrencyAmount value)
+{
+    return value * factor;
+}
+
+public static CurrencyAmount operator /(CurrencyAmount value, decimal divisor)
+{
+    return new CurrencyAmount(value.amount / divisor, value.currency);
+}
+```
+
+`2m` is a `decimal` literal. Only one operand has a currency, so these operators do not need a currency-matching check.
+
+| Expression          | Operand types, in order            | Declaration used               |
+| ------------------- | ---------------------------------- | ------------------------------ |
+| `amount * 2m`       | `CurrencyAmount`, `decimal`        | First multiplication overload  |
+| `2m * amount`       | `decimal`, `CurrencyAmount`        | Second multiplication overload |
+| `amountA + amountB` | `CurrencyAmount`, `CurrencyAmount` | Addition overload              |
+| `amountB + amountA` | `CurrencyAmount`, `CurrencyAmount` | Same addition overload         |
+| `amount / 2m`       | `CurrencyAmount`, `decimal`        | Division overload              |
+
+C# does not automatically reverse the operands for a custom operator. Both multiplication orders are required by this exercise's tests. The second overload calls the first by placing `value` before `factor`; it does not call itself.
+
+Addition, subtraction, equality, and comparisons each take two `CurrencyAmount` inputs. Reversing their values leaves the parameter types in the same order, so each operator needs only one declaration. This does not mean reversing values gives the same result: `amountA - amountB` can differ from `amountB - amountA`.
+
+The exercise only requires `CurrencyAmount / decimal`, so there is no second division overload for the reversed order.
+
+### 4. Converting to double and decimal
+
+```csharp
+public static explicit operator double(CurrencyAmount currAmount)
+{
+    return (double)currAmount.amount;
+}
+
+public static implicit operator decimal(CurrencyAmount currAmount)
+{
+    return currAmount.amount;
+}
+```
+
+The parameter identifies the source type, and the type after `operator` identifies the destination type. Neither `explicit` nor `implicit` goes inside parentheses.
+
+```csharp
+var money = new CurrencyAmount(55.5m, "HD");
+double approximateAmount = (double)money;
+decimal exactAmount = money;
+```
+
+The `double` conversion requires a written cast and can lose precision for some decimal values. The `decimal` conversion returns the existing decimal field directly. Both conversions return only the number; the currency label is not part of the result.
+
+### Mistakes and fixes
+
+| Mistake                                                      | Cause                                                                                        | Fix                                                                                                         |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Declaring arithmetic operators with an `int` return type     | The declarations promise integers while the corrected bodies return `CurrencyAmount` values. | Change all five arithmetic declarations: `+`, `-`, both `*` overloads, and `/`, to return `CurrencyAmount`. |
+| Making `*` and `/` take two currency amounts                 | The exercise scales an amount by a decimal factor or divisor.                                | Use `CurrencyAmount` and `decimal` parameters; add multiplication in the reversed order too.                |
+| Writing `(explicit)` and using an `int` conversion parameter | The declaration has invalid syntax, and `int` has no `.amount` field.                        | Use `public static explicit operator double(CurrencyAmount currAmount)`.                                    |
