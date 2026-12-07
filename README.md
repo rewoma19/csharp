@@ -38,6 +38,7 @@ What I learn while completing the Exercism C# challenges, with examples and mist
 | 28  | Interfaces, comparison and sorting                     | Remote Control Competition        | [Code](./Interfaces/remote-control-competition/RemoteControlCompetition.cs)                 | [Notes](#remote-control-competition)        |
 | 29  | Value equality, hash codes and sets                    | Face ID 2.0                       | [Code](./EqualityAndSets/faceid-2/Faceid2.cs)                                               | [Notes](#face-id-20)                        |
 | 30  | Operator overloads, operand order and conversions      | Hyperia Forex                     | [Code](./OperatorOverload/hyperia-forex/HyperiaForex.cs)                                    | [Notes](#hyperia-forex)                     |
+| 31  | Parameters, params, ref and out                        | Building Telemetry                | [Code](./Parameters/building-telemetry/BuildingTelemetry.cs)                                | [Notes](#building-telemetry)                |
 
 ## Lucian's Luscious Lasagna
 
@@ -2271,3 +2272,127 @@ The `double` conversion requires a written cast and can lose precision for some 
 | Declaring arithmetic operators with an `int` return type     | The declarations promise integers while the corrected bodies return `CurrencyAmount` values. | Change all five arithmetic declarations: `+`, `-`, both `*` overloads, and `/`, to return `CurrencyAmount`. |
 | Making `*` and `/` take two currency amounts                 | The exercise scales an amount by a decimal factor or divisor.                                | Use `CurrencyAmount` and `decimal` parameters; add multiplication in the reversed order too.                |
 | Writing `(explicit)` and using an `int` conversion parameter | The declaration has invalid syntax, and `int` has no `.amount` field.                        | Use `public static explicit operator double(CurrencyAmount currAmount)`.                                    |
+
+## Building Telemetry
+
+### What I learned
+
+- `params string[] sponsors` lets callers provide several sponsor names as separate arguments. Inside the method, `sponsors` is an array.
+- `ref` lets a method read and change the caller's variable. The caller must assign a value before passing it.
+- `out` lets a method supply a value through a parameter. The caller does not need to initialize the variable, but the method must assign it on every path that returns normally.
+- A method can return a `bool` to report success while supplying readings through `out` parameters. A `false` result does not remove the requirement to assign those outputs.
+- `this.batteryPercentage` identifies the car's field when a parameter has the same name. The field stores the car's state between calls; the parameter supplies a reading to the caller.
+
+This builds on [arrays and fields](#bird-watcher), [instance methods](#jedliks-toys), and [Boolean conditions](#annalyns-infiltration).
+
+### 1. Storing and selecting sponsors with params
+
+These methods belong inside `RemoteControlCar`:
+
+```csharp
+public void SetSponsors(params string[] sponsors)
+{
+    this.sponsors = sponsors;
+}
+
+public string DisplaySponsor(int sponsorNum)
+{
+    return sponsors[sponsorNum];
+}
+```
+
+In `this.sponsors = sponsors`, the left side is the car's field and the right side is the incoming parameter. This stores a reference to the supplied array, not a copy of its elements.
+
+```csharp
+var car = RemoteControlCar.Buy();
+car.SetSponsors("Exercism", "Walker Industries", "Acme Co.");
+string selected = car.DisplaySponsor(1); // "Walker Industries"
+```
+
+Indexes start at `0`, so index `1` selects the second sponsor. `params` also allows an existing string array to be passed directly. The keyword itself permits zero arguments, although this task asks for one or more names.
+
+### 2. Choosing ref or out
+
+| Rule                                         | `ref` | `out`                            |
+| -------------------------------------------- | ----- | -------------------------------- |
+| Caller must assign an initial value          | Yes   | No                               |
+| Method can read the incoming value           | Yes   | No; it must assign a value first |
+| Method must assign before returning normally | No    | Yes, on every returning path     |
+| Keyword appears in declaration and call      | Yes   | Yes                              |
+
+An ordinary `int` parameter receives a copy of the caller's value. Assigning to that parameter does not change the caller's variable. With `ref` or `out`, assigning to the parameter changes the caller's variable.
+
+`ref` is useful when a method needs to work with an existing value and possibly update it. `out` is useful when a method supplies an extra result alongside its return value, as `int.TryParse` does with a success flag and a parsed number. For a simple calculation with one result, returning the result is often clearer.
+
+### 3. Reporting telemetry and remembering the latest serial number
+
+```csharp
+public bool GetTelemetryData(ref int serialNum,
+    out int batteryPercentage, out int distanceDrivenInMeters)
+{
+    if (serialNum < latestSerialNum)
+    {
+        serialNum = latestSerialNum;
+        batteryPercentage = -1;
+        distanceDrivenInMeters = -1;
+        return false;
+    }
+
+    latestSerialNum = serialNum;
+    batteryPercentage = this.batteryPercentage;
+    distanceDrivenInMeters = this.distanceDrivenInMeters;
+    return true;
+}
+```
+
+The assignment direction depends on the outcome:
+
+| Outcome                     | Assignment                     | Purpose                                                                  |
+| --------------------------- | ------------------------------ | ------------------------------------------------------------------------ |
+| Incoming number is too old  | `serialNum = latestSerialNum;` | Correct the caller's variable to the highest previously accepted number. |
+| Incoming number is accepted | `latestSerialNum = serialNum;` | Remember the number on the car without changing the caller's variable.   |
+
+Equal serial numbers are accepted because the condition uses `<`, not `<=`.
+
+Both branches assign the two `out` parameters before returning. Assigning `batteryPercentage = -1` changes the output variable, not the car's stored battery level. On success, `batteryPercentage = this.batteryPercentage` copies the actual reading into the output.
+
+After two drives, a call with serial number `4` returns `true` and supplies `80` battery and `4` meters. A later call with serial number `1` returns `false`, changes that caller's serial number to `4`, and supplies `-1` for both readings.
+
+### 4. Using the readings to calculate battery usage
+
+This method belongs inside `TelemetryClient`:
+
+```csharp
+public string GetBatteryUsagePerMeter(int serialNum)
+{
+    bool success = car.GetTelemetryData(
+        ref serialNum,
+        out int batteryPercentage,
+        out int distanceDrivenInMeters);
+
+    if (!success || distanceDrivenInMeters == 0)
+    {
+        return "no data";
+    }
+
+    int batteryUsed = 100 - batteryPercentage;
+    int usagePerMeter = batteryUsed / distanceDrivenInMeters;
+
+    return $"usage-per-meter={usagePerMeter}";
+}
+```
+
+`out int batteryPercentage` declares the output variable directly in the call. `!success` means the call failed, and `||` means either condition is enough to return `"no data"`. Checking distance before dividing prevents division by zero.
+
+After two drives, the calculation is `(100 - 80) / 4 = 5`, so the result is `"usage-per-meter=5"`. Both operands are integers; integer division discards any fractional part, although this exercise's driving increments produce an exact result.
+
+`GetBatteryUsagePerMeter` receives its own copy of the serial number because its parameter has no `ref` modifier. Passing that local parameter onward with `ref` lets `GetTelemetryData` change the local copy; it does not change the original caller's variable.
+
+### Mistakes and fixes
+
+| Mistake                                        | Cause                                                                                             | Fix                                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Returning `false` before assigning the outputs | `return` immediately exits, leaving the `out` parameters unassigned and causing a compiler error. | Assign both outputs to `-1` inside the failure branch before returning. |
+| Placing failure assignments after the `if`     | Those statements run for accepted serial numbers instead of rejected ones.                        | Keep the correction and `-1` outputs inside the failure branch.         |
+| Never updating `latestSerialNum`               | Later calls cannot detect a number older than the highest accepted one.                           | Store `latestSerialNum = serialNum` on success.                         |
+| Reaching the end without a return value        | The method promises a `bool` but the success path supplies none, causing a compiler error.        | Supply the actual readings and return `true`.                           |
